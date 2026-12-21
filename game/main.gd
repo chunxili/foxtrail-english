@@ -158,7 +158,7 @@ func btn(text,a,b,w,h,fn,color=WHITE,sz=21,parent=null):
  n.add_theme_stylebox_override("normal",skin(color,17))
  n.add_theme_stylebox_override("hover",skin(color,17))
  n.add_theme_stylebox_override("pressed",skin(MINT,17))
- n.pressed.connect(fn)
+ n.pressed.connect(fn,CONNECT_DEFERRED)
  return n
 
 func picture(path,a,b,w,h,parent=null):
@@ -275,7 +275,8 @@ func settings():
  btn("音乐与音效    "+("开" if p.music else "关"),36,376,408,60,cycle.bind("music",[true,false],settings))
  btn("试听  ·  adventure",36,453,408,60,sample,MINT)
  label("按住加速并左右拖动，松开恢复体感\n向上滑跳跃，向下滑铲过横杆\n\n开局竖握手机，暂停可重新校准\n左右倾斜移动，回正时停在附近跑道\n\n内置英语音频，自定义词使用本机朗读\n跟读结果仅代表识别匹配度",15,524,450,263,18)
- btn("制作与许可",130,794,220,45,credits,WHITE,18)
+ btn("制作与许可",247,794,197,45,credits,WHITE,18)
+ btn("反转左右   "+("开" if p.reverse_tilt else "关"),36,794,197,45,cycle.bind("reverse_tilt",[false,true],settings),MINT,18)
 
 func credits():
  menu("制作与许可",settings)
@@ -929,7 +930,7 @@ func control(dt):
  var g=Input.get_gravity()
  if g.length()<1:g=Input.get_accelerometer()
  has_motion=g.length()>1
- tilt=lerpf(tilt,clamp((baseline-g.x)*[0.33,0.56,0.9][int(p.sense)],-1.0,1.0),min(1,dt*12))
+ tilt=lerpf(tilt,clamp((g.x-baseline)*(-1 if p.reverse_tilt else 1)*[0.33,0.56,0.9][int(p.sense)],-1.0,1.0),min(1,dt*12))
  var key=Input.get_axis("ui_left","ui_right")
  if touch==-1:
   if key!=0:tx+=key*dt*5
@@ -984,7 +985,7 @@ func _process(dt):
  distance+=v*dt
  audio.music(dt)
  status_text.text=("连击 ×%d  "%chain if chain>=2 else "")+("无敌冲刺" if boost>0 else "")+("  守关兽  %d/6"%min(6,good) if boss else "")
- score.text="♥ %d    ★ %d/%d    金币 %d"%[hp,good,total if mode!=1 else max(count,1),p.coins]
+ score.text="体力 %d    ★ %d/%d    金币 %d"%[hp,good,total if mode!=1 else max(count,1),p.coins]
  speed_label.text=("%.2f×   "%(v/4.9))+("加速中 · 松手恢复" if touch>=0 else ("倾斜转向 · 按住加速" if has_motion else "拖动换道 · 上滑跳跃 · 下滑滑铲"))
  if feedback_delay>0:
   feedback_delay-=dt

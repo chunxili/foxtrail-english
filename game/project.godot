@@ -13,6 +13,9 @@ window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=1
 [rendering]
+limits/global_shader_variables/buffer_size=64
+limits/opengl/max_renderable_lights=4
+limits/opengl/max_lights_per_object=2
 textures/vram_compression/import_etc2_astc=true
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
