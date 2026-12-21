@@ -1,0 +1,7 @@
+.godot/
+*.apk
+*.jks
+*.keystore
+*.idsig
+*.log
+__pycache__/
