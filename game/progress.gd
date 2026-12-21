@@ -17,7 +17,7 @@ func init(file="user://trail1.json"):
 
 func select(who):
  data.user=who
- var defaults={"coins":0,"stars":{},"level":0,"stats":{},"days":{},"custom":{},"hero":0,"hat":0,"pet":false,"xp":0,"owned":["h0","s0"],"items":[0,0,0,0],"book":0,"limit":30,"goal":20,"gate":false,"speed":1.0,"locale":"en-US","sense":1,"reverse_tilt":false,"best":0,"music":true,"length":10,"difficulty":1,"types":[true,true,true,true],"bests":{}}
+ var defaults={"coins":0,"stars":{},"level":0,"stats":{},"days":{},"custom":{},"hero":0,"hat":0,"pet":false,"xp":0,"owned":["h0","s0"],"items":[0,0,0,0],"book":0,"limit":30,"goal":20,"gate":false,"speed":1.0,"locale":"en-US","sense":1,"reverse_tilt":false,"calm":false,"haptic":true,"best":0,"music":true,"length":10,"difficulty":1,"types":[true,true,true,true],"bests":{}}
  p=data.profiles.get(who,{})
  for k in defaults:
   if not p.has(k):p[k]=defaults[k]

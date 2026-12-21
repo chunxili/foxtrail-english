@@ -50,6 +50,8 @@ var revival=0
 var revive_word=""
 var touch=-1
 var start=Vector2.ZERO
+var prior_lane=0.0
+var vertical_drag=false
 var tilt=0.0
 var baseline=0.0
 var tx=0.0
@@ -80,6 +82,19 @@ var boss
 var sound_feedback=""
 var feedback_delay=0.0
 var test=false
+var fork=false
+var buzzed=false
+var result=0
+var sprint=0.0
+var side_speed=0.0
+var steer_velocity=0.0
+var snap=0
+var assist=0.0
+var action=""
+var section_length=34.0
+var trail
+var planned_curve=0.0
+var immunity=0.0
 var has_motion=false
 var extra_life=false
 
@@ -89,6 +104,7 @@ func _ready():
  test="--test" in OS.get_cmdline_user_args()
  store.init("user://test.json" if test else "user://trail1.json")
  p=store.p
+ world.calm=p.calm
  map=int(min(5,p.level/6))
  font.font_names=PackedStringArray(["Microsoft YaHei","Noto Sans CJK SC","Droid Sans Fallback","sans-serif"])
  add_child(world)
@@ -190,6 +206,7 @@ func home():
  state="home"
  parent_ok=false
  audio.enabled=p.music and not test
+ world.calm=p.calm
  world.reset(map,int(p.hero),int(p.hat),p.pet,int(p.xp/3))
  box(23,42,216,51,"103744ed",25)
  label(data_name(),25,42,210,51,19)
@@ -273,14 +290,16 @@ func settings():
  btn("英语口音    "+("美式" if p.locale=="en-US" else "英式"),36,222,408,60,cycle.bind("locale",["en-US","en-GB"],settings))
  btn("朗读速度    "+str(p.speed)+" ×",36,299,408,60,cycle.bind("speed",[0.8,1.0,1.2],settings))
  btn("音乐与音效    "+("开" if p.music else "关"),36,376,408,60,cycle.bind("music",[true,false],settings))
- btn("试听  ·  adventure",36,453,408,60,sample,MINT)
- label("按住加速并左右拖动，松开恢复体感\n向上滑跳跃，向下滑铲过横杆\n\n开局竖握手机，暂停可重新校准\n左右倾斜移动，回正时停在附近跑道\n\n内置英语音频，自定义词使用本机朗读\n跟读结果仅代表识别匹配度",15,524,450,263,18)
+ btn("试听",36,453,109,60,sample,MINT,19)
+ btn("防眩晕   "+("开" if p.calm else "关"),155,453,161,60,cycle.bind("calm",[true,false],settings),GOLD,18)
+ btn("震动 "+("开" if p.haptic and not p.calm else "关"),326,453,118,60,cycle.bind("haptic",[true,false],settings),WHITE,17)
+ label("按住加速并左右拖动，松开恢复体感\n上滑跳跃，下滑滑铲，岔路左右选答案\n\n开局竖握手机，暂停可重新校准\n左右倾斜移动，回正时停在附近跑道\n\n内置英语音频，自定义词使用本机朗读\n跟读结果仅代表识别匹配度",15,524,450,263,18)
  btn("制作与许可",247,794,197,45,credits,WHITE,18)
  btn("反转左右   "+("开" if p.reverse_tilt else "关"),36,794,197,45,cycle.bind("reverse_tilt",[false,true],settings),MINT,18)
 
 func credits():
  menu("制作与许可",settings)
- label("小狐英语大冒险  1.0.0\n\n3D 场景、角色和音乐由程序生成\n游戏引擎   Godot Engine 4.4.1\n图片题   Twemoji · CC BY 4.0\nTwitter, Inc. and other contributors\n英文语音   Kokoro 生成音频\n印刷英文识别   Tesseract / tess-two\n\n许可与教材选练来源见项目仓库\ngithub.com/chunxili/foxtrail-english",15,136,450,591,19,WHITE)
+ label("小狐英语大冒险  2.0.0\n\n3D 场景、角色和音乐由程序生成\n游戏引擎   Godot Engine 4.4.1\n图片题   Twemoji · CC BY 4.0\nTwitter, Inc. and other contributors\n英文语音   Kokoro 生成音频\n印刷英文识别   Tesseract / tess-two\n\n许可与教材选练来源见项目仓库\ngithub.com/chunxili/foxtrail-english",15,136,450,591,19,WHITE)
  btn("返回设置",47,748,386,59,settings,GOLD)
 
 func sample():
@@ -471,6 +490,12 @@ func launch(which):
   home_message("尚未解锁","完成今日 %d 个词的目标后再来吧"%p.goal);return
  mode=which
  if mode==0:map=int(lv/6)
+ result=0
+ action=""
+ fork=false
+ sprint=0.0
+ steer_velocity=0.0
+ immunity=0
  pool=store.pool(map)
  if mode==2:
   pool=store.review_list()
@@ -501,6 +526,7 @@ func launch(which):
  bag.clear()
  cleanup()
  clear("play")
+ world.calm=p.calm
  world.reset(map,int(p.hero),int(p.hat),p.pet,int(p.xp/3))
  if mode==0 and lv%6==5:
   boss=world.node(self,0,3.6,-11)
@@ -520,6 +546,7 @@ func home_message(heading,txt):
 
 func build_hud():
  hud=place(Control.new(),0,0,480,screen_h)
+ trail=place(preload("res://trails.gd").new(),0,0,480,screen_h,hud)
  box(16,38,363,52,"0d3444ec",21,hud)
  score=label("",21,38,353,52,19,WHITE,hud)
  btn("暂停",389,38,76,52,pause_game,WHITE,17,hud)
@@ -580,19 +607,53 @@ func road(first=false):
  title_text.text=World.NAMES[map]+"    /    "+("守关挑战" if boss else MODES[mode])
  var obstacle=(count+(int(p.difficulty) if mode==3 else lv%6))%3
  if first:obstacle=0
- var travel=34.0 if mode!=2 else 9.0
- wait=travel
- msg.add_theme_font_size_override("font_size",24)
+ section_length=34.0 if mode!=2 else 9.0
+ wait=section_length
+ planned_curve=[-1.0,1.0,0.8,-0.8][(count+lv)%4]*0.015
+ world.weather=[0,1,0,2,3][int(count/2)%5] if mode!=2 else 0
+ msg.add_theme_font_size_override("font_size",23)
  msg.text=["上滑跳过木桩","下滑穿过横杆","左右移动避开岩石"][obstacle] if mode!=2 else "准备答题"
+ action=""
  if mode==2:return
  if boss:
   title_text.text="击退守关兽   %d / 6"%min(good,6)
   if good<6:spawn("stone",world.lane_width*(-1 if count%2 else 1),-11)
  var track=(randi()%3-1)*world.lane_width
+ var secret=chain>0 and chain%5==0
+ var prize=result>0 or secret
+ var hard=result<0
+ result=0
+ if prize:
+  title_text.text="隐藏宝藏道" if secret else "奖励岔路   ·   连收金币"
+  msg.text="跟着金色轨迹走"
+  for i in 13:spawn("coin",sin(i*0.43)*1.48,-5.0-i*1.82)
+  spawn("item",0,-29.5)
+  return
+ if hard:
+  title_text.text="加练岔路   ·   回到主路"
+  msg.text="先避岩石，再越木桩"
+  spawn("stone",track,-10)
+  obstacle=0
+ elif not first and count%3 in [1,2] and not boss:
+  action=["zip","raft","air","chase"][(int((count-1)/3)*2+count%3-1+map+lv)%4]
+  title_text.text={"zip":"峡谷滑索","raft":"漂流木筏","air":"云端飞行","chase":"守护兽追逐"}[action]
+  if action in ["air","zip"]:
+   msg.text="左右移动，穿过星币阵"
+   for i in 11:spawn("coin",cos(i*0.51)*1.44,-5.0-i*2.34)
+   spawn("item",-track,-30)
+   return
+  if action=="raft":
+   msg.text="左右移动避开浮木"
+   obstacle=2
+  if action=="chase":
+   msg.text="长按加速甩开守护兽"
+   obstacle=2
+   pursuit=0.0
  for i in 6:spawn("coin",track,-6.0-i*2.1)
  spawn(["jump","slide","stone"][obstacle],track,-22)
  if count%3==2:spawn("item",-track,-26)
 
+var pursuit=0.0
 func spawn(type,xx,z):
  var n=world.node(self,xx,0,z)
  if type=="coin":
@@ -605,27 +666,35 @@ func spawn(type,xx,z):
   world.shape(n,0,"e54264",0,0,0,0.61,0.61,0.61)
   world.shape(n,0,GOLD,0,0,0,0.64,0.1,0.64)
   world.shape(n,0,GOLD,0,0,0,0.11,0.66,0.65)
- elif type=="stone":world.shape(n,1,"644459",0,0.67,0,1.25,1.84,1.3)
+ elif type=="stone":
+  if action!="raft" and map not in [1,2,3]:world.shape(n,1,"644459",0,0.67,0,1.25,1.84,1.3)
  else:
   n.position.x=0
   var bar=1.46 if type=="slide" else 0.32
   world.shape(n,0,"9c3e2c",0,bar,0,5.2,0.59,0.43)
   for i in 9:world.shape(n,0,"ffcc65",i*0.57-2.28,bar,0.224,0.25,0.56,0.04,Vector3(0,0,-0.29))
   for s in [-1,1]:world.shape(n,0,"663947",s*2.48,bar*0.5,0,0.25,bar+0.66,0.54)
- objects.append({"n":n,"type":type})
+ if type=="stone":
+  if action=="raft":
+   world.shape(n,3,"924f32",0,0.54,0,0.68,1.41,0.68,Vector3(0,0,PI/2))
+  elif map in [1,2,3]:
+   world.shape(n,1,["ff9847","fffbde","dcefff"][map-1],0,0.67,0,1.38,1.38,1.38)
+ objects.append({"n":n,"type":type,"base":xx,"height":n.position.y})
 
 func collide(obj):
  var type=obj.type
- var near=abs(obj.n.position.x-x)<0.74
+ var near=abs(obj.n.position.x-world.fox.position.x)<0.74
  if type=="coin" and near:
   add_coins(1)
   audio.tone(1175)
  elif type=="item" and near:
   give_item()
  elif (type=="stone" and near) or (type=="slide" and slide<=0) or (type=="jump" and y<0.57):
-  if boost>0:return
+  if boost>0 or immunity>0:return
   if guard:guard=false;return
   hp-=1
+  world.stumble=0.49
+  immunity=0.9
   chain=0
   speed=0.78
   audio.tone(125)
@@ -645,11 +714,31 @@ func give_item():
 
 func question():
  answer_time=0
+ fork=mode!=2 and count%10 in [2,5,8]
+ action=""
+ world.ride=""
+ world.ride_strength=0
+ world.stream=0
+ world.branch=0
+ world.junction=-100
+ world.curve=0
+ world.hill=0
+ buzzed=false
+ snap=roundi(tx/world.lane_width)
  state="quiz"
  elapsed=0.0
  if bag.is_empty():
   bag=pool.duplicate()
-  bag.shuffle()
+  if mode==2:
+   bag.reverse()
+  else:
+   bag.shuffle()
+  if mode==0 and count==0:
+   var due=store.review_list().filter(func(w):return w in pool and p.stats[w].due<=Time.get_unix_time_from_system()).slice(0,2)
+   due.reverse()
+   for word in due:
+    bag.erase(word)
+    bag.append(word)
   if mode==1:
    var weak=store.review_list().filter(func(w):return w in pool)
    weak.shuffle()
@@ -676,15 +765,20 @@ func question():
  if kind!=2:
   var heard=say(q)
   if not heard and kind==3:kind=0
+ if fork:
+  var wrong_choices=ans.filter(func(word):return word!=q)
+  ans=[q,wrong_choices.pick_random()]
+  ans.shuffle()
  hud.get_node("again").visible=kind!=2
  duration=5.2 if mode!=0 else max(3.9,5.6-lv*0.045)
  if boss:duration-=0.5
  title_text.text=["撞向正确的中文","找到对应图片","选择英文单词","听发音选单词"][kind]
+ if fork:title_text.text="左右岔路  ·  "+["选中文","选图片","选英文","听音选词"][kind]
  msg.text=[q,q,store.words[q],"听一听"][kind]
  msg.add_theme_font_size_override("font_size",min(41,int(510.0/max(1,msg.text.length()))))
  progress.show()
- for i in 3:
-  var gate=world.node(self,(i-1)*world.lane_width,0,-16)
+ for i in ans.size():
+  var gate=world.node(self,gate_side(i)*world.lane_width,0,-16)
   gates.append(gate)
   for s in [-1,1]:
    world.shape(gate,0,"673829",s*0.716,1.19,0,0.114,2.38,0.17)
@@ -701,19 +795,26 @@ func question():
   boards[i].show()
  update_gates()
 
+func gate_side(i):
+ return i*2-1 if fork else i-1
+
 func update_gates():
  var t=clamp(elapsed/duration,0,1)
  timer.size.x=364*(1-t)
  var z=-16*(1-t)
- for i in 3:
+ if fork:world.junction=z
+ if not buzzed and t>=0.82:
+  buzzed=true
+  if p.haptic and not p.calm and OS.get_name()=="Android" and not test:Input.vibrate_handheld(25)
+ for i in ans.size():
   gates[i].position.z=z
   # Keep the sign readable on arrival; its lower edge follows the gate beam.
-  var src=world.cam.unproject_position(Vector3((i-1)*world.lane_width,2.36,z))
+  var src=world.cam.unproject_position(Vector3(gate_side(i)*world.lane_width,2.36,z))
   var sy=ui.get_global_transform().affine_inverse()*src
   var scale2=clamp(0.77+0.30*t,0.77,1.0)
-  var offset=(i-1)*max(144*scale2,abs(sy.x-240))
+  var offset=gate_side(i)*max((124 if fork else 144)*scale2,abs(sy.x-240))
   var bx=clamp(240+offset,68,412)
-  if i==1:bx=240
+  if not fork and i==1:bx=240
   var by=clamp(sy.y,323 if boss or chain>=2 else 296,screen_h*0.58)
   boards[i].scale=Vector2.ONE*scale2
   boards[i].position=Vector2(bx-65*scale2,by-64*scale2)
@@ -726,7 +827,15 @@ func update_gates():
 
 func judge():
  var lane=int(clamp(round(x/world.lane_width)+1,0,2))
- var ok=ans[lane]==q
+ if fork:
+  lane=0 if x< -0.32 else (1 if x>0.32 else -1)
+  world.branch=gate_side(lane) if lane>=0 else 0
+  world.junction=0.0 if lane>=0 else -100.0
+ var ok=lane>=0 and ans[lane]==q
+ if fork:result=1 if ok else -1
+ if ok:world.bounce=0.65
+ else:
+  world.stumble=0.59
  world.burst(ok)
  for g in gates:g.queue_free()
  gates.clear()
@@ -760,6 +869,8 @@ func judge():
    say(q)
    sound_feedback=store.words[q]
    feedback_delay=0.87
+ if fork:
+  title_text.text="选对了！进入奖励道" if ok else ("请左右选路" if lane<0 else "加练路线  ·  体力 −1")
  msg.text=q+"   "+store.words[q]
  msg.add_theme_font_size_override("font_size",min(30,int(440.0/msg.text.length())))
  store.record(q,ok,answer_time,mode==2)
@@ -824,6 +935,8 @@ func restore(word):
 
 func finish(lost=false):
  state="end"
+ world.ride=""
+ world.rolling=false
  var stars=3 if good==total else (2 if good>=total*0.8 else (1 if good>=total*0.6 else 0))
  var chest=false
  if mode==0 and not lost and stars>0:
@@ -856,6 +969,10 @@ func calibrate():
  if v.length()<1:v=Input.get_accelerometer()
  baseline=v.x
  tilt=0
+ assist=0.0 if v.length()>1 else 0.25
+ side_speed=0.0
+ steer_velocity=0.0
+ sprint=0.0
 
 func pause_game():
  if page!="play":return
@@ -896,26 +1013,35 @@ func gesture(dir):
 func aim(at):
  tx=clamp((at.x-get_viewport().get_visible_rect().size.x/2)/(ui.scale.x*147),-1,1)*world.lane_width
 
+func drag_to(at):
+ var delta=at-start
+ if abs(delta.y)>50*ui.scale.y and abs(delta.y)>abs(delta.x):
+  gesture(sign(delta.y))
+  if not vertical_drag and abs(delta.x)<25*ui.scale.x:tx=prior_lane
+  vertical_drag=true
+  start=at
+ if vertical_drag and abs(at.x-start.x)<25*ui.scale.x:return
+ vertical_drag=false
+ aim(at)
+
 func _unhandled_input(e):
  if page!="play":return
  if e is InputEventMouseButton and e.device!=-1 and e.pressed and e.button_index==1 and touch==-1:
   touch=99
+  prior_lane=tx
+  vertical_drag=false
   start=e.position
   aim(start)
  if e is InputEventMouseMotion and touch==99:
-  if abs(e.position.y-start.y)>50*ui.scale.y:
-   gesture(sign(e.position.y-start.y))
-   start=e.position
-  aim(e.position)
+  drag_to(e.position)
  if e is InputEventScreenTouch and e.pressed and touch==-1:
   touch=e.index
+  prior_lane=tx
+  vertical_drag=false
   start=e.position
   aim(start)
  if e is InputEventScreenDrag and touch==e.index:
-  if abs(e.position.y-start.y)>50*ui.scale.y:
-   gesture(sign(e.position.y-start.y))
-   start=e.position
-  aim(e.position)
+  drag_to(e.position)
  if e is InputEventKey and e.pressed:
   if e.keycode==KEY_UP:gesture(-1)
   if e.keycode==KEY_DOWN:gesture(1)
@@ -923,21 +1049,41 @@ func _unhandled_input(e):
 
 func _input(e):
  if page!="play":return
- if e is InputEventScreenTouch and not e.pressed and e.index==touch:touch=-1
+ if e is InputEventScreenTouch and (not e.pressed or e.canceled) and e.index==touch:touch=-1
  if e is InputEventMouseButton and e.device!=-1 and e.button_index==1 and not e.pressed and touch==99:touch=-1
 
 func control(dt):
  var g=Input.get_gravity()
  if g.length()<1:g=Input.get_accelerometer()
  has_motion=g.length()>1
- tilt=lerpf(tilt,clamp((g.x-baseline)*(-1 if p.reverse_tilt else 1)*[0.33,0.56,0.9][int(p.sense)],-1.0,1.0),min(1,dt*12))
+ if assist>0 and has_motion:
+  baseline=g.x
+  assist=0.0
+ var axis=(g.x-baseline)*(-1 if p.reverse_tilt else 1)
+ var zone=0.31
+ var normalized=sign(axis)*clamp((abs(axis)-zone)*[0.34,0.58,0.91][int(p.sense)],0.0,1.0)
+ tilt=lerpf(tilt,normalized,1-exp(-dt*14))
  var key=Input.get_axis("ui_left","ui_right")
+ var desired=key if key!=0 else (tilt if has_motion else 0.0)
  if touch==-1:
-  if key!=0:tx+=key*dt*5
-  elif has_motion and abs(tilt)>0.12:tx+=tilt*dt*5.8
+  steer_velocity=lerpf(steer_velocity,desired*6.1,1-exp(-dt*17))
+  tx+=steer_velocity*dt
+ else:steer_velocity=0
  tx=clamp(tx,-world.lane_width,world.lane_width)
- var target=round(tx/world.lane_width)*world.lane_width if state=="quiz" else tx
- x=move_toward(x,target,dt*8.0)
+ var target=tx
+ if state=="quiz":
+  if fork:
+   if abs(tx)>0.35:snap=int(sign(tx))
+   elif abs(tx)<0.16:snap=0
+  elif abs(tx-snap*world.lane_width)>world.lane_width*0.56:
+   snap=roundi(tx/world.lane_width)
+  target=snap*world.lane_width
+ var previous=x
+ x=lerpf(x,target,1-exp(-dt*17.0))
+ if abs(target-x)<0.015:x=target
+ world.lane_delta=lerpf(world.lane_delta,clamp((x-previous)/max(0.0001,dt*8),-1.0,1.0),1-exp(-dt*10))
+ sprint=move_toward(sprint,1.0 if touch>=0 else 0.0,dt*(2.25 if touch>=0 else 3.9))
+ immunity=max(0.0,immunity-dt)
  vy-=19*dt
  y=max(0,y+vy*dt)
  if y==0:vy=0
@@ -949,7 +1095,32 @@ func run_speed():
  if mode==1:base+=min(4.5,count*0.095)
  if mode==3:base*=[0.82,1.0,1.25][int(p.difficulty)]
  if mode==0:base+=lv*0.026
- return base*speed*(1.5 if touch!=-1 else 1.0)*(1.26 if boost>0 else 1.0)
+ return base*speed*(1.0+sprint*0.5)*(1.26 if boost>0 else 1.0)
+
+func travel_fx(dt,v):
+ var on_road=state=="road"
+ world.rolling=on_road
+ world.sprint=clamp(sprint+max(0,speed-1)*1.5+(0.4 if boost>0 else 0.0),0,1)
+ var part=clamp(1-wait/section_length,0,1)
+ var weight=sin(PI*part) if on_road else 0.0
+ if action=="chase" and on_road:pursuit+=dt*sprint
+ world.ride=action
+ world.ride_strength=min(1,weight*2.7)
+ if action=="chase":world.ride_strength*=clamp(1.1-pursuit*0.42,0.05,1)
+ world.stream=world.ride_strength if action in ["raft","air","zip"] else 0.0
+ if world.branch and state!="quiz":
+  world.junction+=dt*v
+  if world.junction>34:
+   world.branch=0
+   world.junction=-100
+ world.curve=planned_curve*weight*(0.23 if p.calm else 1.0) if mode!=2 else 0
+ world.hill=0.011*sin(part*TAU)*weight if not p.calm and mode!=2 else 0.0
+ trail.rush=world.sprint if not p.calm and on_road else 0.0
+ trail.climate=world.weather if on_road and not p.calm else 0
+ trail.seconds+=dt
+ trail.dust=1.0 if slide>0 and not p.calm else 0.0
+ trail.center=240+x*109
+ trail.queue_redraw()
 
 func _process(dt):
  pulse+=dt
@@ -958,6 +1129,10 @@ func _process(dt):
   poll()
  dt=min(dt,0.08)
  if page=="home":
+  world.tick(dt,0,0,0,false,true,false)
+  return
+ if page=="本次冒险":
+  world.celebrating=good>=total*0.6
   world.tick(dt,0,0,0,false,true,false)
   return
  if page!="play":return
@@ -976,6 +1151,7 @@ func _process(dt):
    return
  control(dt)
  var v=run_speed()
+ travel_fx(dt,v)
  world.tick(dt,v,x,y,slide>0,false,guard or boost>0)
  if boss:
   boss.position.x=sin(world.phase*0.14)*1.9
@@ -994,17 +1170,26 @@ func _process(dt):
   "road":
    wait-=dt*v
    for obj in objects.duplicate():
-    obj.n.position.z+=v*dt
+    var z=obj.n.position.z+v*dt
+    var xx=obj.base
+    if obj.type=="stone" and map in [1,2,3]:
+     xx=clamp(xx+sin(z*0.3)*0.65,-1.58,1.58)
+     obj.n.rotate_x(dt*4)
+    obj.n.position=world.route_position(z,xx)
+    obj.n.position.y+=obj.height
+    if action in ["air","zip"]:obj.n.position.y+=world.ride_strength*0.52
     if obj.type in ["coin","item"]:obj.n.rotate_y(dt*4)
     if obj.n.position.z>=0:
      objects.erase(obj)
      obj.n.queue_free()
      collide(obj)
      if page!="play":return
-   if wait<=0:question()
+   if wait<=0:
+    if action=="chase" and pursuit>=0.95:add_coins(15)
+    question()
   "quiz":
    answer_time+=dt
-   elapsed+=dt*speed*(1.5 if touch>=0 else 1.0)
+   elapsed+=dt*speed*(1.0+sprint*0.5)
    update_gates()
    if elapsed>=duration:judge()
   "feedback":

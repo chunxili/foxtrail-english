@@ -13,10 +13,10 @@ func answer(ok):
  m.objects.map(func(obj):obj.n.queue_free())
  m.objects.clear()
  m.question()
- check(m.ans.size()==3,"3 gates")
+ check(m.ans.size()==(2 if m.fork else 3),"3 gates")
  var k=m.ans.find(m.q)
- if not ok:k=(k+1)%3
- m.x=(k-1)*m.world.lane_width
+ if not ok:k=(k+1)%m.ans.size()
+ m.x=m.gate_side(k)*m.world.lane_width
  m.answer_time=2.35
  m.judge()
  m.after_answer()
@@ -52,8 +52,10 @@ func run():
  check(m.slide>0,"slide")
  var v=m.run_speed()
  m.touch=1
+ for i in 10:m.control(0.05)
  check(is_equal_approx(m.run_speed(),1.5*v),"sprint")
  m.touch=-1
+ for i in 7:m.control(0.05)
  check(is_equal_approx(m.run_speed(),v),"release")
  for i in 5:answer(false)
  check(m.hp==1 and m.state=="road","five wrong")
@@ -86,7 +88,7 @@ func run():
  while m.page=="play" and attempts<3500:
   m._process(0.05)
   if m.state=="quiz":
-   m.tx=(m.ans.find(m.q)-1)*m.world.lane_width
+   m.tx=m.gate_side(m.ans.find(m.q))*m.world.lane_width
    if attempts%10==0:
     var old=m.q
     m.pause_game()
@@ -133,6 +135,20 @@ func run():
   check(m.p.level==j+1,"map progress")
   m.home()
   await process_frame
+ m.launch(0)
+ m.count=2
+ m.question()
+ check(m.fork and m.ans.size()==2 and m.q in m.ans,"fork options")
+ m.x=0
+ m.judge()
+ check(m.wrong==1 and m.result==-1 and m.world.branch==0,"missed fork")
+ m.after_answer()
+ check(m.result==0,"branch consumed")
+ m.prior_lane=-1.0
+ m.start=Vector2(200,500)
+ m.drag_to(Vector2(200,500-80*m.ui.scale.y))
+ check(m.tx==-1.0,"vertical swipe preserves lane")
+ m.home()
  m.p.limit=15
  d.today().sec=900
  m.launch(0)

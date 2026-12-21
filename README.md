@@ -1,13 +1,15 @@
 # 小狐英语大冒险 · FoxTrail
 
-面向小学三、四年级的竖屏英语跑酷。用手指或手机倾斜控制小狐狸，读词、听词，跑进三扇门中的一扇。
+面向小学三、四年级的竖屏英语跑酷。用手指或手机倾斜控制小狐狸，读词、听词，选一道答案门或一条岔路。
 
-[下载 Android 体验版](https://github.com/chunxili/foxtrail-english/releases/tag/v1.0.0) · [版本说明](RELEASE.md) · [素材与开源许可](docs/NOTICE.md)
+[下载 Android 体验版](https://github.com/chunxili/foxtrail-english/releases/tag/v2.0.0) · [版本说明](RELEASE.md) · [素材与开源许可](docs/NOTICE.md)
 
-<img src="docs/forest.png" width="30%" alt="营地与小狐狸"> <img src="docs/road.png" width="30%" alt="收集金币"> <img src="docs/quiz.png" width="30%" alt="三道答案门">
+<img src="docs/forest.png" width="30%" alt="营地与小狐狸"> <img src="docs/road.png" width="30%" alt="收集金币"> <img src="docs/quiz.png" width="30%" alt="左右岔路">
 
 ## 一局怎么玩
 
+- 普通关卡第 3、6、9 题为左右岔路。判题前两边外观一致，居中未选算错。选对进入奖励路线，选错进入加练路线，随后汇合。开局优先安排本关最多两个到期词。
+- 弯道自动跟随，答题时镜头回稳。新增追逐、滑索、漂流和飞行路段，途中可左右移动收集金币。
 - 竖握手机，保持舒服的姿势进入关卡。轻微左右倾斜改变位置，回正停止移动。进入答题区后吸附到最近的跑道，所有门使用相同样式。打开暂停菜单再继续可重新校准。
 - 按住加速至当前速度的 1.5 倍，横向拖动控制路线，松手恢复体感。木桩上滑跳跃，高杆下滑，岩石绕开。桌面版可用方向键。
 - 普通关卡 10 题。答对加速至 1.16 倍，五连击奖励金币和短暂冲刺。答错减速至 0.78 倍并扣血。碰到普通障碍也会失去体力。
